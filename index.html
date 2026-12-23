@@ -133,7 +133,7 @@
   <label><input type="checkbox" id="show-landcover" checked> WERK02 LCM: Land Cover Classification</label>
   <div id="landcover-panel">
     <div id="landcover-legend"></div>
-    <label>Opacity <input type="range" id="landcover-opacity" min="0" max="1" step="0.05" value="0.1"></label>
+    <label>Opacity <input type="range" id="landcover-opacity" min="0" max="1" step="0.05" value="0.4"></label>
   </div>
   <label><input type="checkbox" id="show-crowns" checked> WERK03 ITM: Tree Crowns</label>
   <div><span class="key" id="key-live"></span>Live <span class="key" id="key-dead"></span>Dead</div>
@@ -163,7 +163,7 @@
   const MIN_ZOOM = 13, MAX_ZOOM = 16;      // the zooms stored in the files; closer views enlarge zoom 16
   const CROWN_MIN_ZOOM = 14;               // 5.5 million crowns at zoom 13 used 3.7 GB of browser memory
   // live_status: 1 = live, 0 = dead
-  const STATUS = { 1: { name: "Live", color: "#a6ff4d", fill: "rgba(166,255,77,0.1)" }, 0: { name: "Dead", color: "#e0218a" } };
+  const STATUS = { 1: { name: "Live", color: "#a6ff4d", fill: "rgba(166,255,77,0.1)" }, 0: { name: "Dead", color: "#ff8c1a" } };
   // the fields of each layer, in order; every one is listed, and one with no value shows "no data" (empty values are
   // not stored)
   const CROWN_FIELDS = ["live_status", "detection_confidence_score", "crown_area_m2", "height_m_max_prior",
@@ -173,8 +173,8 @@
   // the land cover classes and colors stored in the files; 255 = no data
   const LANDCOVER = {
     0: { name: "Unclassified", color: "#000000" },
-    10: { name: "Water", color: "#5773a2" },
-    20: { name: "Impervious surface", color: "#d35522" },
+    10: { name: "Water", color: "#1a73ff" },
+    20: { name: "Impervious surface", color: "#ff2d95" },
     30: { name: "Barren", color: "#c0c0c0" },
     40: { name: "Tree", color: "#0f4b37" },
     50: { name: "Shrub", color: "#f19c18" },
@@ -305,7 +305,7 @@
   let layers = [];                           // the layers of the tiles in view, in that order
 
   // land cover: one COG per tile, read only where it is in view and only while the layer is on
-  const landcover = new ol.layer.Group({ opacity: 0.1 });   // the slider starts at the same opacity
+  const landcover = new ol.layer.Group({ opacity: 0.4 });   // the slider starts at the same opacity
   const landcoverColors = Object.entries(LANDCOVER).flatMap(([value, c]) => [Number(value), c.color]);
   function landcoverLayer(tileName) {
     const url = new URL(`${DATA}landcover/${tileName}.tif`, location.href).href;
@@ -333,7 +333,7 @@
 
   // ---- WERK01: one file per year and tile, made by build_data.py: band 1 = day of year the disturbance started,
   // band 2 = agent class, 0 = none. cda.json has the tiles' places and the numbers
-  const FIRST_YEAR = 2021;                 // the year the page opens with
+  const FIRST_YEAR = 2020;                 // the year the page opens with
   // by pixel value; no pixel has class 4 so far. Disturbances without an agent (0 in the yearly files, 9 in history/
   // and cda.json) are left out everywhere on purpose: they are in the files, but not on the page
   // colors: every pair can be told apart with full color vision and with protanopia, deuteranopia and tritanopia
