@@ -1,0 +1,1083 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>WERK Map Visualizer</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.10.0/ol.css">
+  <!-- the GeoTIFF reader and projections: the OpenLayers browser build does not include them -->
+  <script src="https://cdn.jsdelivr.net/npm/geotiff@3.1.0-beta.0/dist-browser/geotiff.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/ol@10.10.0/dist/ol.js"></script>
+  <!-- reads map tiles from a PMTiles file, by range requests like the COGs -->
+  <script src="https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/dist/pmtiles.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; font: 14px/1.4 sans-serif; color: #222; }
+    body { display: flex; }
+    /* side panel on the left, a handle to drag its width, the map fills the rest */
+    .side { width: 300px; min-width: 180px; max-width: 70vw; flex: none; box-sizing: border-box; padding: 16px;
+            overflow-y: auto; }
+    .handle { width: 8px; flex: none; cursor: col-resize; background: #ddd; touch-action: none; }
+    .handle:hover, .handle.dragging { background: #999; }
+    #map { flex: 1; min-width: 0; height: 100%; background: #eee; }
+    @media (max-width: 700px) {
+      body { flex-direction: column; }
+      .side { width: 100% !important; max-width: none; max-height: 40%; }
+      .handle { display: none; }
+      #map { height: auto; }
+    }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    label { display: block; margin: 6px 0; }
+    button { margin: 8px 0; }
+    .key { display: inline-block; width: 12px; height: 12px; border: 2px solid; margin: 0 4px 0 20px; vertical-align: -2px; }
+    #key-building { border-color: #fff; background: rgba(128,128,128,0.7); outline: 1px solid #999; margin-left: 6px; }
+    #landcover-panel { margin: 0 0 8px 20px; font-size: 13px; }
+    #landcover-legend div { margin: 2px 0; }
+    #landcover-legend span { display: inline-block; width: 14px; height: 14px; border: 1px solid #999;
+                             margin-right: 6px; vertical-align: -3px; }
+    #landcover-panel input { width: 100%; }
+    #landcover-value { margin-bottom: 8px; }
+    .hint { color: #555; font-size: 12px; margin: 0 0 8px 20px; }
+    #details h3 { font-size: 14px; margin: 8px 0 2px; }
+    .note { margin: 0 0 12px; padding: 6px 8px; background: #fff4ce; border-left: 3px solid #e0a800; font-size: 13px; }
+    h2 { font-size: 13px; margin: 16px 0 6px; text-transform: uppercase; color: #666; letter-spacing: .04em; }
+    #details table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+    #details td { padding: 3px 8px 3px 0; border-bottom: 1px solid #eee; overflow-wrap: anywhere; vertical-align: top; }
+    #details td:first-child { color: #666; }
+    /* WERK01 */
+    fieldset { min-width: 0; border: 1px solid #ddd; margin: 0 0 12px; padding: 6px 10px 10px; }
+    legend { font-weight: bold; padding: 0 4px; }
+    fieldset .hint { margin-left: 0; }
+    .bars { display: flex; align-items: flex-end; gap: 1px; height: 60px; border-bottom: 1px solid #999; }
+    .bars div { flex: 1; height: 100%; display: flex; align-items: flex-end; cursor: pointer; }
+    .bars i { display: block; width: 100%; min-height: 1px; border-radius: 2px 2px 0 0; background: #999; }
+    .bars .later i { opacity: 0.25; }
+    .bars .now { background: #e4e4e4; }
+    .bars .now { outline: 1px solid #222; }
+    .ticks { position: relative; height: 15px; font-size: 10px; color: #666; }
+    .ticks span { position: absolute; }
+    .row { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; }
+    .row button { margin: 0; }
+    #cda-year { font-weight: bold; font-size: 15px; }
+    #ages { display: flex; justify-content: space-between; margin: 6px 0 0 14px; width: 60px; font-size: 10px; color: #666; }
+    #agents .ramp { width: 36px; }
+    .colors { height: 10px; margin-top: 2px; }
+    .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 8px 0; }
+    .choice label { margin: 2px 0; }
+    #cda-panel [hidden] { display: none; }
+    #cda-total { margin-bottom: 10px; }
+    #cda-step, #year-slide { width: 100%; margin: 6px 0 0; }
+    #cda-date { font-weight: bold; }
+    #agents label { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+    #agents span { width: 14px; height: 14px; flex: none; }
+    #agents output { margin-left: auto; color: #666; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #agents { font-size: 13px; }
+    #agents input { margin: 0; flex: none; }
+    #cda-value { font-weight: bold; margin-top: 6px; min-height: 1.4em; }
+    #status { margin: 0 0 10px; color: #555; font-size: 13px; }
+  </style>
+</head>
+<body>
+<div class="side" id="side">
+  <h1>WERK Map Visualizer</h1>
+  <p class="note">At this stage, 9 tiles of WERK01 (1985–2025) and 10 smaller tiles of WERK02–04 inside them are available for review. The data are provisional and remain
+    subject to ongoing QA/QC.</p>
+  <label>Go to tile <select id="go"></select></label>
+  <div id="status"></div>
+  <fieldset>
+    <legend>WERK01 CDA: Change Detection &amp; Attribution</legend>
+    <label><input type="checkbox" id="show-cda" checked> Disturbances: when (WERK01.0) and agent (WERK01.1)</label>
+    <div id="cda-panel">
+      <div class="choice">
+        <label><input type="radio" name="view" value="single" checked> Single year</label>
+        <label><input type="radio" name="view" value="range"> Start year to end year</label>
+      </div>
+      <div class="row" id="cda-range" hidden>
+        <label>From <select id="cda-from" aria-label="Start year"></select></label>
+        <label>to <select id="cda-to" aria-label="End year"></select></label>
+        <button id="play-range"></button>
+      </div>
+      <div class="row" id="cda-steps">
+        <button id="cda-prev" aria-label="Year before">&#9664;</button>
+        <select id="cda-year" aria-label="Year"></select>
+        <button id="cda-next" aria-label="Year after">&#9654;</button>
+        <button id="play-years"></button>
+      </div>
+      <div class="choice" id="cda-colors">Color by
+        <label><input type="radio" name="color" value="agent" checked> Agent</label>
+        <label><input type="radio" name="color" value="time"> <span id="color-time">Date</span></label>
+      </div>
+      <div id="years" class="bars" aria-hidden="true"></div>
+      <div id="year-colors" class="colors"></div>
+      <div id="year-ticks" class="ticks"></div>
+      <input type="range" id="year-slide" step="1" aria-label="Year">
+      <div id="cda-total"></div>
+      <div id="cda-start">
+        <div id="days" class="bars" aria-hidden="true"></div>
+        <div id="day-colors" class="colors"></div>
+        <div id="day-ticks" class="ticks"></div>
+        <input type="range" id="cda-step" min="0" value="0" step="1" aria-label="Date the disturbance started">
+        <div id="cda-date"></div>
+        <button id="play-days"></button>
+        <label><input type="checkbox" id="cda-only"> Only these dates, not everything before them</label>
+      </div>
+      <div id="ages"><span></span><span></span></div>
+      <div id="agents"></div>
+      <div id="cda-value"></div>
+    </div>
+    <label>Opacity <input type="range" id="cda-opacity" min="0" max="1" step="0.05" value="0.9"></label>
+  </fieldset>
+  <label><input type="checkbox" id="show-landcover" checked> WERK02 LCM: Land Cover Classification</label>
+  <div id="landcover-panel">
+    <div id="landcover-legend"></div>
+    <label>Opacity <input type="range" id="landcover-opacity" min="0" max="1" step="0.05" value="0.1"></label>
+  </div>
+  <label><input type="checkbox" id="show-crowns" checked> WERK03 ITM: Tree Crowns</label>
+  <div><span class="key" id="key-live"></span>Live <span class="key" id="key-dead"></span>Dead</div>
+  <label><input type="checkbox" id="show-buildings" checked> WERK04 BSM: Building Footprint <span class="key" id="key-building"></span></label>
+  <label><input type="checkbox" id="show-labels" checked> Roads and labels</label>
+  <label><input type="checkbox" id="show-naip" checked> NAIP 2020 imagery</label>
+  <label>Imagery opacity <input type="range" id="naip-opacity" min="0" max="1" step="0.05" value="1"></label>
+  <label><input type="checkbox" id="hover" checked> Show details on hover</label>
+  <div class="hint">Click a tree or building to keep its details here. Press Esc or click an empty spot to let go.</div>
+
+  <h2>Selected</h2>
+  <div id="landcover-value" hidden></div>
+  <div id="details"></div>
+</div>
+<div class="handle" id="handle" title="Drag to resize"></div>
+<div id="map"></div>
+<script>
+  // where crowns/, buildings/ and landcover/ are: Hugging Face. With ?local at the end of the address, serve.py
+  // gives the copies on this computer instead
+  const DATA = new URLSearchParams(location.search).has("local") ? new URL(".", location.href).href
+    : "https://huggingface.co/datasets/dd570nygd3tdr0kh/txp4gyrkixvkixbx/resolve/main/";
+  // WERK01, as cda.json and <year>/<tile>.tif: on this computer, data/cda/ next to this page
+  const CDA = `${["localhost", "127.0.0.1"].includes(location.hostname) ? new URL("data/", location.href).href : DATA}cda/`;
+  // crowns/<tile>.pmtiles, buildings/<tile>.pmtiles and landcover/<tile>.tif, made by 01_convert.sh; tiles.json lists the tiles:
+  // each one's layers, extent and starting point (longitude, latitude)
+  const FIRST_TILE = "all";                // the page opens here
+  const MIN_ZOOM = 13, MAX_ZOOM = 16;      // the zooms stored in the files; closer views enlarge zoom 16
+  const CROWN_MIN_ZOOM = 14;               // 5.5 million crowns at zoom 13 used 3.7 GB of browser memory
+  // live_status: 1 = live, 0 = dead
+  const STATUS = { 1: { name: "Live", color: "#00e640", fill: "rgba(0,230,64,0.1)" }, 0: { name: "Dead", color: "#ff8c00" } };
+  // the fields of each layer, in order; every one is listed, and one with no value shows "no data" (empty values are
+  // not stored)
+  const CROWN_FIELDS = ["live_status", "detection_confidence_score", "crown_area_m2", "height_m_max_prior",
+                        "height_m_mean_prior", "height_m_max_current", "height_m_mean_current"];
+  const BUILDING_FIELDS = ["tile", "area_sqm", "lidar_year", "height_min_m", "height_max_m", "height_mean_m",
+                           "height_var_m2", "volume_area_m3", "volume_integral_m3"];
+  // the land cover classes and colors stored in the files; 255 = no data
+  const LANDCOVER = {
+    0: { name: "Unclassified", color: "#000000" },
+    10: { name: "Water", color: "#466b9f" },
+    20: { name: "Impervious surface", color: "#eb0000" },
+    30: { name: "Barren", color: "#b3ac9f" },
+    40: { name: "Tree", color: "#1c5f2c" },
+    50: { name: "Shrub", color: "#ccb879" },
+    60: { name: "Herbaceous vegetation", color: "#dfdfc2" },
+  };
+  const LANDCOVER_MIN_ZOOM = 8;
+
+  // the land cover's projection, EPSG:3310 (NAD83), with the same shift to the web map as NAIP: towgs84 is the shift in
+  // naip_shift.sh, which the trees and buildings have
+  proj4.defs("EPSG:3310", "+proj=aea +lat_0=0 +lon_0=-120 +lat_1=34 +lat_2=40.5 +x_0=0 +y_0=-4000000 +ellps=GRS80 " +
+                          "+towgs84=-0.9956,1.9013,0.5215,0.025915,0.009426,0.011599,-0.00062 +units=m +no_defs");
+  ol.proj.proj4.register(proj4);
+
+  // NAIP and the road and place names
+  const esri = (service) => new ol.layer.Tile({ source: new ol.source.XYZ({
+    url: `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`,
+    attributions: "Basemap: Esri, Maxar, Earthstar Geographics",
+    maxZoom: 19,
+  }) });
+  const labels = new ol.layer.Group({ layers: [
+    esri("Reference/World_Transportation"), esri("Reference/World_Boundaries_and_Places"),
+  ] });
+  const naip = new ol.layer.Tile({
+    source: new ol.source.TileArcGISRest({
+      url: "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2020/ImageServer",
+      params: { FORMAT: "jpgpng" },
+      attributions: "NAIP 2020, CDFW",
+    }),
+  });
+
+  const status = document.getElementById("status");
+  const mvt = new ol.format.MVT();
+  let loadError = "";
+  const selectedStyle = new ol.style.Style({
+    fill: new ol.style.Fill({ color: "rgba(0,229,255,0.35)" }),
+    stroke: new ol.style.Stroke({ color: "#00e5ff", width: 2.5 }),
+  });
+
+  // one layer of one tile, from a PMTiles file: each map tile is read from the file when it comes into view
+  //   firstZoom       the layer shows from this zoom in
+  //   title, fields   what the panel shows for a clicked feature
+  //   idRow           the panel's first row, made from the tile and the feature's number; leave out for none
+  //   group, highlights   the map layers of every open tile
+  function pmtilesLayer(kind, tileName) {
+    const { firstZoom, style } = kind;
+    const url = `${kind.folder}/${tileName}.pmtiles`;
+    const file = new pmtiles.PMTiles(new URL(DATA + url, location.href).href);
+    const source = new ol.source.VectorTile({
+      format: mvt,
+      tileGrid: ol.tilegrid.createXYZ({ minZoom: firstZoom, maxZoom: MAX_ZOOM, tileSize: 256 }),
+      tileUrlFunction: (c) => c.join("/"),
+      tileLoadFunction: (tile, zxy) => {
+        tile.setLoader(async (extent, resolution, projection) => {
+          try {
+            const t = await file.getZxy(...zxy.split("/").map(Number));
+            tile.setFeatures(t ? mvt.readFeatures(t.data, { extent, featureProjection: projection }) : []);
+          } catch (err) {
+            console.error(err);
+            loadError = `${url} failed to load: ${err.message ?? err}`;
+            tile.setState(3);                // 3 = error
+            showStatus();
+          }
+        });
+      },
+    });
+    // a layer shows only above its minZoom, so this is just under firstZoom
+    const minZoom = firstZoom - 0.01;
+    const l = { kind, tileName, file, selected: new Set(), fineTiles: new Map() };
+    l.layer = new ol.layer.VectorTile({ source, minZoom, style });
+    // the selected features, drawn again on top; the ID also finds the rest of a feature cut by a map tile edge
+    l.highlight = new ol.layer.VectorTile({
+      source, minZoom, renderMode: "vector",
+      style: (f) => (l.selected.has(f.getId()) ? selectedStyle : null),
+    });
+    return l;
+  }
+
+  // for example, h04v05s01_00000001
+  const featureId = (tileName, id) => `${tileName}_${String(id).padStart(8, "0")}`;
+
+  // outlines are thinner when the features are smaller on screen
+  const lineWidth = (resolution) => {
+    const zoom = map.getView().getZoomForResolution(resolution);
+    return zoom >= 15.5 ? 1.25 : zoom >= 14.5 ? 0.9 : 0.6;
+  };
+
+  // live crowns have a green fill, 90% transparent; the others have an invisible one, so that the mouse finds a crown
+  // from anywhere inside it, not only on its outline
+  const NO_FILL = "rgba(0,0,0,0)";
+  const crownStyles = {};
+  const crowns = {
+    folder: "crowns",
+    group: new ol.layer.Group(),
+    highlights: new ol.layer.Group(),
+    firstZoom: CROWN_MIN_ZOOM,
+    title: "Tree crown",
+    fields: CROWN_FIELDS,
+    idRow: (tileName, id) => ["tree_id", featureId(tileName, id)],
+    style: (f, resolution) => {
+      const width = lineWidth(resolution);
+      const { color = "#ffffff", fill = NO_FILL } = STATUS[f.get("live_status")] ?? {};   // white: no status
+      return crownStyles[color + width] ??= new ol.style.Style({
+        fill: new ol.style.Fill({ color: fill }), stroke: new ol.style.Stroke({ color, width }),
+      });
+    },
+  };
+
+  // buildings: gray fill at 70% opacity, white outline
+  const buildingFill = new ol.style.Fill({ color: "rgba(128,128,128,0.7)" });
+  const buildingStyles = {};
+  const buildings = {
+    folder: "buildings",
+    group: new ol.layer.Group(),
+    highlights: new ol.layer.Group(),
+    firstZoom: MIN_ZOOM,
+    title: "Building",
+    fields: BUILDING_FIELDS,
+    // not in the source file: made here from the building's row number in its GeoJSON (from 1)
+    idRow: (tileName, id) => ["building_id (row number)", featureId(tileName, id)],
+    style: (f, resolution) => {
+      const width = lineWidth(resolution);
+      return buildingStyles[width] ??= new ol.style.Style({
+        fill: buildingFill, stroke: new ol.style.Stroke({ color: "#ffffff", width }),
+      });
+    },
+  };
+  const kinds = [crowns, buildings];         // in the order the panel lists them
+  let layers = [];                           // the layers of the tiles in view, in that order
+
+  // land cover: one COG per tile, read only where it is in view and only while the layer is on
+  const landcover = new ol.layer.Group({ opacity: 0.1 });   // the slider starts at the same opacity
+  const landcoverColors = Object.entries(LANDCOVER).flatMap(([value, c]) => [Number(value), c.color]);
+  function landcoverLayer(tileName) {
+    const url = new URL(`${DATA}landcover/${tileName}.tif`, location.href).href;
+    const source = new ol.source.GeoTIFF({
+      sources: [{ url, nodata: 255 }],
+      normalize: false,
+      interpolate: false,                    // classes must not be blended
+    });
+    source.on("change", () => {
+      if (source.getState() !== "error") return;
+      loadError = `${url} failed to load`;
+      showStatus();
+    });
+    const layer = new ol.layer.WebGLTile({
+      source,
+      // band 2 is 0 where there is no data
+      style: { color: ["case", ["==", ["band", 2], 0], [0, 0, 0, 0],
+                       ["match", ["band", 1], ...landcoverColors, [0, 0, 0, 0]]] },
+    });
+    layer.set("tileName", tileName);
+    return layer;
+  }
+
+  const go = document.getElementById("go");
+
+  // ---- WERK01: one file per year and tile, made by build_data.py: band 1 = day of year the disturbance started,
+  // band 2 = agent class, 0 = none. cda.json has the tiles' places and the numbers
+  const FIRST_YEAR = 2021;                 // the year the page opens with
+  // by pixel value; no pixel has class 4 so far. Disturbances without an agent (0 in the yearly files, 9 in history/
+  // and cda.json) are left out everywhere on purpose: they are in the files, but not on the page
+  const AGENTS = {
+    1: { name: "Vegetation management", color: "#008a17" }, 2: { name: "Development", color: "#6a4ce2" },
+    3: { name: "Browning", color: "#7a3e00" }, 4: { name: "Wind/geo-hazard", color: "#ee7fac" },
+    5: { name: "Water dynamics", color: "#257de0" }, 6: { name: "Fire", color: "#ec4647" },
+    7: { name: "Agricultural activity", color: "#f2a600" }, 8: { name: "Others", color: "#777777" },
+  };
+  // January to December: the "inferno" palette, which gets steadily lighter, so color-blind readers can follow it too
+  const TIMING = ["#420a68", "#69166e", "#8f2469", "#b63458", "#d74b3f",
+    "#ef6c23", "#fb9706", "#fac62d", "#f2f27d"];
+  const LAST_DAY = 366, STEP = 8;          // the dates go in steps of 8 days
+  const $ = (id) => document.getElementById(id);
+  let cdaInfo = null, year = FIRST_YEAR;
+  const dayName = (d) => new Date(Date.UTC(year, 0, d)).toLocaleDateString("en-US",
+    { month: "short", day: "numeric", timeZone: "UTC" });
+  const yearDays = () => (new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1 ? 366 : 365);
+  const hectares = (v) => `${Math.round(v).toLocaleString("en-US")} ha`;
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const timeColor = (part) => {            // part: 0 = the first date or year, 1 = the last
+    const x = part * (TIMING.length - 1), i = Math.min(Math.floor(x), TIMING.length - 2);
+    const a = rgb(TIMING[i]), b = rgb(TIMING[i + 1]);
+    return a.map((v, k) => Math.round(v + (b[k] - v) * (x - i)));
+  };
+  const dayColor = (d) => `rgb(${timeColor((d - 1) / (LAST_DAY - 1))})`;
+  const yearPart = (y) => (rangeTo > rangeFrom ? (y - rangeFrom) / (rangeTo - rangeFrom) : 0.5);
+  const chosen = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+  const byTime = () => chosen("color") === "time";
+
+  const clear = [0, 0, 0, 0], startDay = ["band", 1], agentClass = ["band", 2];
+  const cdaVariables = { byTime: 0, from: 1, to: LAST_DAY, ...Object.fromEntries(Object.keys(AGENTS).map((c) => [`on${c}`, 1])) };
+  const cdaStyle = {
+    variables: cdaVariables,
+    color: ["case",
+      ["any", ["==", startDay, 0], ["<", startDay, ["var", "from"]], [">", startDay, ["var", "to"]]], clear,
+      ["!", ["any", ...Object.keys(AGENTS).map((c) => ["all", ["==", agentClass, Number(c)], ["==", ["var", `on${c}`], 1]])]], clear,
+      ["==", ["var", "byTime"], 1],
+      ["interpolate", ["linear"], startDay, ...TIMING.flatMap((c, i) => [1 + i * (LAST_DAY - 1) / (TIMING.length - 1), c])],
+      ["match", agentClass, ...Object.entries(AGENTS).flatMap(([c, a]) => [Number(c), a.color]), clear]],
+  };
+  const cda = new ol.layer.Group({ opacity: 0.9 });
+  function setCda(values) {
+    Object.assign(cdaVariables, values);
+    cda.getLayers().forEach((l) => l.updateStyleVariables(values));
+  }
+  function cdaSource(tileName, y) {
+    const url = `${CDA}${y}/${tileName}.tif`;
+    const source = new ol.source.GeoTIFF({ sources: [{ url }], normalize: false, interpolate: false, transition: 0 });
+    source.on("change", () => {
+      if (source.getState() !== "error") return;
+      loadError = `${url} failed to load`;
+      showStatus();
+    });
+    return source;
+  }
+  // ---- the cumulative view: history/<tile>.bin (made by build_history.py) lists each pixel's disturbances.
+  // history-worker.js reads and colors them away from the page. The newest one in the years shown gives the color
+  const PALE = 0.78;                       // how much white the oldest year gets
+  const SIZE = 512, LEVELS = [960, 480, 240, 120, 60, 30];   // the files' blocks and their meters per pixel
+  const jobs = new Map(), loaded = new Set();   // what the workers are asked for, and the blocks they have read
+  let lastJob = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
+    const w = new Worker("history-worker.js");
+    w.onmessage = ({ data }) => {
+      const { done, fail } = jobs.get(data.id);
+      jobs.delete(data.id);
+      if (data.error) fail(new Error(data.error)); else done(data.out);
+    };
+    w.onerror = (e) => { loadError = `history-worker.js failed: ${e.message ?? "it did not load"}`; showStatus(); };
+    return w;
+  });
+  const isOn = (c) => cdaVariables[`on${c}`] === 1;
+  // two ways to look at the disturbances: a single year, or everything between a start and an end year
+  // rangeShown is the end year, or while it plays, the year it has got to: it starts empty, the year before the start year
+  let rangeFrom = null, rangeTo = null, rangeShown = null;
+  const showing = () => $("show-cda").checked;
+  const ranged = () => chosen("view") === "range";
+  const sumKind = () => `${rangeFrom}/${Object.keys(AGENTS).filter(isOn)}/${byTime()}${byTime() ? rangeTo : ""}`;
+  const mix = (c, white) => rgb(c).map((v) => Math.round(v + (255 - v) * white));
+  // the same block always goes to the same worker, which keeps it
+  function askWorker(name, z, x, y, what) {
+    const places = cdaInfo.tiles[name].blocks[z], wide = Math.ceil(120000 / LEVELS[z] / SIZE), n = y * wide + x;
+    const id = ++lastJob, worker = workers[(Object.keys(cdaInfo.tiles).indexOf(name) + n) % workers.length];
+    return new Promise((done, fail) => {
+      jobs.set(id, { done, fail });
+      worker.postMessage({ id, url: `${CDA}history/${name}.bin`, first: places[n], end: places[n + 1], ...what });
+    });
+  }
+  function historySource(name) {
+    const time = byTime();
+    const first = rangeFrom - 1984, last = rangeShown - 1984, colors = new Uint8Array((last + 1) * 16 * 4);
+    for (const [c, a] of Object.entries(AGENTS)) if (isOn(c)) for (let n = first; n <= last; n++) {
+      const age = last > first ? (last - n) / (last - first) : 0;
+      colors.set([...(time ? timeColor(yearPart(1984 + n)) : mix(a.color, PALE * age)), 255], (n * 16 + Number(c)) * 4);
+    }
+    const { origin } = cdaInfo.tiles[name];
+    const source = new ol.source.DataTile({
+      projection: "EPSG:3310", interpolate: false, bandCount: 4, transition: 0,
+      tileGrid: new ol.tilegrid.TileGrid({ origin, extent: [origin[0], origin[1] - 120000, origin[0] + 120000, origin[1]],
+        resolutions: LEVELS, tileSize: SIZE }),
+      loader: async (z, x, y) => {
+        try {
+          const out = await askWorker(name, z, x, y, { colors });
+          loaded.add(`${name}/${z}/${x}/${y}`);
+          return out;
+        } catch (err) {
+          console.error(err);
+          loadError = `history/${name}.bin failed to load: ${err.message ?? err}`;
+          showStatus();
+          throw err;
+        }
+      },
+    });
+    return source;
+  }
+  // the disturbances at this place, newest first, from the finest block that is loaded
+  async function historyAt(coordinate) {
+    const [x, y] = ol.proj.transform(coordinate, "EPSG:3857", "EPSG:3310");
+    for (const [name, { origin }] of Object.entries(cdaInfo.tiles)) {
+      const dx = x - origin[0], dy = origin[1] - y;
+      if (dx < 0 || dy < 0 || dx >= 120000 || dy >= 120000) continue;
+      for (let z = LEVELS.length - 1; z >= 0; z--) {
+        const c = Math.floor(dx / LEVELS[z]), r = Math.floor(dy / LEVELS[z]);
+        const across = Math.floor(c / SIZE), down = Math.floor(r / SIZE);
+        if (!loaded.has(`${name}/${z}/${across}/${down}`)) continue;
+        const list = await askWorker(name, z, across, down, { pixel: (r % SIZE) * SIZE + c % SIZE });
+        return [...list].reverse().map((v) => ({ year: 1984 + (v >> 4), agent: v & 15 }))
+          .filter((e) => e.year >= rangeFrom && e.year <= rangeShown && isOn(e.agent));
+      }
+    }
+    return [];
+  }
+  // each tile has one layer for the years and agents shown. While years are added, the one before stays below until
+  // the map is drawn; one with other years or agents goes at once, so that nothing shows that should not
+  const cdaSum = new ol.layer.Group({ opacity: 0.9 });
+  function updateSum() {
+    if (!cdaInfo) return;
+    const open = cdaSum.getLayers(), kind = sumKind();
+    const now = (l) => l.get("kind") === sumKind() && l.get("until") === rangeShown;
+    const inView = (name) => showing() && ranged() && rangeShown >= rangeFrom &&
+      ol.extent.intersects(cdaInfo.tiles[name].extent, map.getView().calculateExtent(map.getSize()));
+    const remove = (old) => {
+      for (const l of open.getArray().filter(old)) {
+        const source = l.getSource();
+        open.remove(l);
+        l.dispose();
+        source.dispose();
+      }
+    };
+    remove((l) => !inView(l.get("tileName")) || l.get("kind") !== kind || l.get("until") > rangeShown);
+    for (const name of Object.keys(cdaInfo.tiles)) {
+      if (!inView(name) || open.getArray().some((l) => l.get("tileName") === name && now(l))) continue;
+      const l = new ol.layer.WebGLTile({ source: historySource(name), cacheSize: 64 });
+      l.setProperties({ tileName: name, kind, until: rangeShown });
+      open.push(l);
+    }
+    if (!open.getArray().every(now)) map.once("rendercomplete", () => remove((l) => !now(l)));
+  }
+
+  const cdaInView = () => {
+    const shown = map.getView().calculateExtent(map.getSize());
+    return Object.keys(cdaInfo.tiles).filter((t) => showing() && !ranged() && ol.extent.intersects(cdaInfo.tiles[t].extent, shown));
+  };
+  function openYear(y) {
+    const open = cda.getLayers();
+    for (const name of cdaInView()) {
+      if (open.getArray().some((l) => l.get("tileName") === name && l.get("year") === y)) continue;
+      const l = new ol.layer.WebGLTile({ source: cdaSource(name, y), opacity: y === year ? 1 : 0,
+        style: { ...cdaStyle, variables: { ...cdaVariables } } });
+      l.set("tileName", name);
+      l.set("year", y);
+      open.push(l);
+    }
+  }
+  // the years before and after the one shown are opened too, unseen and after it, so that they show at once
+  let waiting = false;
+  function openNextYears() {
+    if (waiting) return;
+    waiting = true;
+    map.once("rendercomplete", () => {
+      waiting = false;
+      if (cda.getLayers().getArray().some((l) => l.get("year") === year && l.getSource().getState() === "loading")) return openNextYears();
+      for (const y of [year + 1, year - 1]) if (cdaInfo.years.includes(y)) openYear(y);
+    });
+  }
+  // open the tiles in view, for the year shown, and remove the others
+  function updateCda() {
+    if (!cdaInfo) return;
+    updateSum();
+    const names = cdaInView(), open = cda.getLayers();
+    for (const l of [...open.getArray()]) {
+      if (names.includes(l.get("tileName")) && Math.abs(l.get("year") - year) <= 1) {
+        l.setOpacity(l.get("year") === year ? 1 : 0);
+        continue;
+      }
+      const source = l.getSource();
+      open.remove(l);
+      l.dispose();
+      source.dispose();
+    }
+    openYear(year);
+    openNextYears();
+  }
+
+  // the hectares are those of the tile picked in the list, or of all tiles
+  const cdaStep = $("cda-step");
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  const pickedTiles = () => (cdaInfo.tiles[go.value.slice(0, 6)] ? [go.value.slice(0, 6)] : Object.keys(cdaInfo.tiles));
+  // a year's hectares by agent and step of 8 days, of the agents that are switched on or of all
+  const daysOf = (y) => {
+    const rows = pickedTiles().map((t) => cdaInfo.tiles[t].days[y]);
+    return Object.fromEntries(Object.keys(AGENTS).map((c) => [c,
+      Array.from({ length: Number(cdaStep.max) + 1 }, (_, i) => 0.09 * sum(rows.map((r) => r[c]?.[i] ?? 0)))]));
+  };
+  // hectares disturbed at least once from one year to another, by agent (10 = any): a place counts in the first of these years
+  // it was disturbed in, so when the time before that was earlier than the start year. A pixel is 0.09 ha
+  const areaBetween = (from, to) => {
+    const rows = pickedTiles().map((t) => cdaInfo.tiles[t].pairs);
+    return rows[0].map((_, c) => 0.09 * sum(rows.map((r) =>
+      sum(r[c].slice(from - 1985, to - 1984).map((before) => sum(before.slice(0, from - 1984)))))));
+  };
+  // one bar for each list of [hectares, color]: its parts are stacked
+  function drawBars(id, bars, name, pick) {
+    const totals = bars.map((parts) => sum(parts.map((p) => p[0]))), top = Math.max(...totals, 1);
+    $(id).replaceChildren(...bars.map((parts, i) => {
+      const bar = document.createElement("div"), fill = document.createElement("i");
+      bar.title = `${name(i)}: ${hectares(totals[i])}`;
+      fill.style.height = `${totals[i] / top * 100}%`;
+      let at = 0;
+      const stops = parts.filter((p) => p[0]).map(([v, color]) => `${color} ${at}% ${at += v / totals[i] * 100}%`);
+      if (stops.length) fill.style.background = `linear-gradient(to top, ${stops})`;
+      bar.append(fill);
+      bar.onclick = () => { stopPlay(); pick(i); };
+      return bar;
+    }));
+  }
+  const tick = (text, left) => {
+    const s = document.createElement("span");
+    s.textContent = text;
+    s.style.left = `${left * 100}%`;
+    return s;
+  };
+  const stepDays = (i) => [1 + STEP * i, Math.min(STEP * (i + 1), yearDays())];
+  let dayAreas = {};
+  const agentsOn = () => Object.keys(AGENTS).filter(isOn);
+  const place = () => (pickedTiles().length > 1 ? `all ${pickedTiles().length} tiles` : `tile ${pickedTiles()[0]}`);
+  function showAreas(byAgent) {
+    for (const c of Object.keys(AGENTS)) document.querySelector(`#agents output[data-class="${c}"]`).textContent = hectares(byAgent[c]);
+  }
+  // the dates picked: the map, the bars and the agents' hectares follow
+  function showStep() {
+    const n = Number(cdaStep.value), only = $("cda-only").checked, [first, last] = stepDays(n);
+    setCda({ from: only ? first : 1, to: last });
+    if (ranged()) return;
+    [...$("days").children].forEach((b, i) => { b.className = i === n ? "now" : i > n || only ? "later" : ""; });
+    const byAgent = Object.fromEntries(Object.entries(dayAreas).map(([c, v]) => [c, sum(v.slice(only ? n : 0, n + 1))]));
+    $("cda-date").textContent = `${only ? `${dayName(first)}\u2013` : "Up to "}${dayName(last)}, ${year}: ` +
+      hectares(sum(agentsOn().map((c) => byAgent[c])));
+    showAreas(byAgent);
+  }
+  // everything in the panel that depends on the years, the colors, the agents or the picked tile
+  function showYear() {
+    if (!cdaInfo) return;
+    const { years } = cdaInfo, range = ranged(), time = byTime(), on = agentsOn();
+    $("cda-year").value = $("year-slide").value = year;
+    $("cda-prev").disabled = year === years[0];
+    $("cda-next").disabled = year === years.at(-1);
+    const all = years.map(daysOf);
+    const inRange = (y) => y >= rangeFrom && y <= rangeTo;
+    drawBars("years", all.map((days, i) => on.map((c) => [sum(days[c]), !time ? AGENTS[c].color
+      : range && inRange(years[i]) ? `rgb(${timeColor(yearPart(years[i]))})` : "#999"])),
+      (i) => years[i], (i) => (range ? moveRange(years[i]) : setYear(years[i])));
+    [...$("years").children].forEach((b, i) => {
+      b.className = !range ? (years[i] === year ? "now" : "")
+        : years[i] < rangeFrom || years[i] > rangeShown ? "later" : years[i] === rangeShown && rangeShown < rangeTo ? "now" : "";
+    });
+    const percent = (y) => `${(y - years[0]) / years.length * 100}%`;
+    $("year-colors").hidden = !(range && time);
+    $("year-colors").style.margin = `2px ${100 - parseFloat(percent(rangeTo + 1))}% 0 ${percent(rangeFrom)}`;
+    $("year-colors").style.background = rangeFrom < rangeTo ? `linear-gradient(to right, ${TIMING})` : `rgb(${timeColor(0.5)})`;
+    $("day-colors").hidden = !time;
+    $("color-time").textContent = range ? "Year" : "Date";
+    dayAreas = all[years.indexOf(year)];
+    drawBars("days", dayAreas[1].map((_, i) => on.map((c) => [dayAreas[c][i], time ? dayColor(stepDays(i)[0]) : AGENTS[c].color])),
+      (i) => stepDays(i).map(dayName).join("\u2013"), (i) => { cdaStep.value = i; showStep(); });
+    for (const [c, a] of Object.entries(AGENTS)) {
+      const key = document.querySelector(`#agents span[data-class="${c}"]`);
+      key.className = range && !time ? "ramp" : "";
+      key.style.background = range ? `linear-gradient(to right, rgb(${mix(a.color, PALE)}), ${a.color})` : a.color;
+      key.hidden = time;
+    }
+    $("ages").style.display = range && !time ? "" : "none";
+    $("ages").children[0].textContent = rangeFrom;
+    $("ages").children[1].textContent = Math.max(rangeFrom, rangeShown);
+    $("play-range").disabled = rangeFrom === rangeTo;
+    if (range) {
+      // over several years, a place disturbed more than once counts once
+      const byAgent = areaBetween(rangeFrom, rangeShown);
+      $("cda-total").textContent = rangeShown < rangeFrom ? `Before ${rangeFrom}: nothing added yet` :
+        `${rangeFrom}${rangeShown > rangeFrom ? `\u2013${rangeShown}` : ""}, ${place()}: ${hectares(byAgent[0])} disturbed at least once` +
+        (on.length < Object.keys(AGENTS).length ? " by any agent" : "");
+      showAreas(byAgent);
+    } else {
+      $("cda-total").textContent = `${year}, ${place()}: ${hectares(sum(on.map((c) => sum(dayAreas[c]))))}` +
+        (year === 2025 ? " (until October)" : "");
+    }
+    showStep();
+    $("cda-value").textContent = "";
+  }
+  // the start year can't be after the end year: the one just set takes the other along
+  function setRange(from, to, moved) {
+    if (from > to) { if (moved === "from") to = from; else from = to; }
+    [rangeFrom, rangeTo] = [from, to];
+    rangeShown = to;
+    $("cda-from").value = from;
+    $("cda-to").value = to;
+    showYear();
+    updateCda();
+  }
+  // a bar moves the end of the range that is nearer to it
+  const moveRange = (y) => (Math.abs(y - rangeFrom) < Math.abs(y - rangeTo) ? setRange(y, rangeTo) : setRange(rangeFrom, y));
+  function showView() {
+    $("cda-start").hidden = ranged();
+    $("cda-range").hidden = !ranged();
+    $("cda-steps").hidden = ranged();
+    $("year-slide").hidden = ranged();
+  }
+  function setYear(y) {
+    year = y;
+    cdaStep.value = cdaStep.max;           // a new year starts with all of its dates
+    showYear();
+    updateCda();
+  }
+
+  // play: the next step comes when the map has drawn this one, and not sooner than the pause
+  let playing = null;
+  const PLAY = { "play-years": "\u25b6 Play years", "play-range": "\u25b6 Play", "play-days": "\u25b6 Play dates" };
+  function stopPlay() {
+    playing = null;
+    for (const [id, text] of Object.entries(PLAY)) $(id).textContent = text;
+  }
+  async function play(id, pause, start, next) {
+    const mine = {}, again = playing?.id === id;
+    stopPlay();
+    if (again || !cdaInfo) return;
+    playing = Object.assign(mine, { id });
+    $(id).textContent = "\u275a\u275a Pause";
+    start();
+    for (;;) {
+      const drawn = new Promise((done) => map.once("rendercomplete", done));
+      map.render();
+      await Promise.all([new Promise((done) => setTimeout(done, pause)),
+                         Promise.race([drawn, new Promise((done) => setTimeout(done, 8000))])]);
+      if (playing !== mine) return;
+      if (!next()) return stopPlay();
+    }
+  }
+  $("play-years").onclick = () => play("play-years", 1000,
+    () => { if (year === cdaInfo.years.at(-1)) setYear(cdaInfo.years[0]); },
+    () => {
+      const y = cdaInfo.years[cdaInfo.years.indexOf(year) + 1];
+      if (y) setYear(y);
+      return Boolean(y);
+    });
+  // starts with an empty map, then adds the disturbances of one year after the other
+  const showRange = (y) => { rangeShown = y; showYear(); updateCda(); };
+  $("play-range").onclick = () => play("play-range", 1000,
+    () => { if (rangeShown === rangeTo) showRange(rangeFrom - 1); },
+    () => {
+      if (rangeShown === rangeTo) return false;
+      showRange(rangeShown + 1);
+      return rangeShown < rangeTo;
+    });
+  $("play-days").onclick = () => play("play-days", 350,
+    () => { if (cdaStep.value === cdaStep.max) { cdaStep.value = 0; showStep(); } },
+    () => {
+      if (cdaStep.value === cdaStep.max) return false;
+      cdaStep.value = Number(cdaStep.value) + 1;
+      showStep();
+      return true;
+    });
+  stopPlay();
+  $("cda-year").onchange = (e) => { stopPlay(); setYear(Number(e.target.value)); };
+  // dragging shows each year's numbers at once, and its map when the slider rests for a moment
+  let resting = null;
+  $("year-slide").oninput = (e) => {
+    stopPlay();
+    year = Number(e.target.value);
+    cdaStep.value = cdaStep.max;
+    showYear();
+    clearTimeout(resting);
+    resting = setTimeout(updateCda, 150);
+  };
+  $("cda-prev").onclick = () => { stopPlay(); setYear(cdaInfo.years[cdaInfo.years.indexOf(year) - 1]); };
+  $("cda-next").onclick = () => { stopPlay(); setYear(cdaInfo.years[cdaInfo.years.indexOf(year) + 1]); };
+  cdaStep.oninput = () => { stopPlay(); if (cdaInfo) showStep(); };
+  $("cda-only").onchange = () => { if (cdaInfo) showStep(); };
+  $("cda-opacity").oninput = (e) => { for (const g of [cda, cdaSum]) g.setOpacity(Number(e.target.value)); };
+  $("cda-from").onchange = (e) => { stopPlay(); setRange(Number(e.target.value), rangeTo, "from"); };
+  $("cda-to").onchange = (e) => { stopPlay(); setRange(rangeFrom, Number(e.target.value), "to"); };
+  for (const r of document.querySelectorAll("input[name=view]")) r.onchange = () => {
+    stopPlay();
+    rangeShown = rangeTo;
+    showView();
+    showYear();
+    updateCda();
+  };
+  for (const r of document.querySelectorAll("input[name=color]")) r.onchange = () => {
+    setCda({ byTime: byTime() ? 1 : 0 });
+    showYear();
+    updateCda();
+  };
+  $("show-cda").onchange = () => {
+    stopPlay();
+    $("cda-panel").hidden = !showing();
+    updateCda();
+  };
+  for (const [c, a] of Object.entries(AGENTS)) {
+    const row = document.createElement("label"), check = document.createElement("input");
+    const key = document.createElement("span"), ha = document.createElement("output");
+    check.type = "checkbox";
+    check.checked = true;
+    check.onchange = () => { setCda({ [`on${c}`]: check.checked ? 1 : 0 }); showYear(); updateCda(); };
+    key.style.background = a.color;
+    ha.dataset.class = key.dataset.class = c;
+    row.append(check, key, a.name, ha);
+    $("agents").append(row);
+  }
+  let lastHover = 0;
+  async function showCda(pixel) {
+    const mine = ++lastHover;
+    if (ranged()) {
+      const found = pixel && cdaInfo ? await historyAt(map.getCoordinateFromPixel(pixel)).catch(() => []) : [];
+      if (mine !== lastHover) return;      // the mouse has moved on
+      $("cda-value").textContent = !found.length ? "" :
+        `Here: ${found.slice(0, 5).map((e) => `${AGENTS[e.agent].name} ${e.year}`).join(", ")}` +
+        (found.length > 5 ? ` and ${found.length - 5} earlier` : "");
+      return;
+    }
+    let d = null;
+    for (const l of pixel ? cda.getLayers().getArray() : []) {
+      const v = l.get("year") === year && l.getData(pixel);
+      if (v && v[0] >= Math.max(cdaVariables.from, 1) && v[0] <= cdaVariables.to && isOn(v[1])) d = v;
+    }
+    $("cda-value").textContent = !d ? "" : `Here: ${AGENTS[d[1]].name}, ` +
+      `started ${dayName(d[0])}, ${year}`;
+  }
+  const cdaReady = fetch(`${CDA}cda.json`).then((r) => {
+    if (!r.ok) throw new Error(`cda.json: ${r.status}`);
+    return r.json();
+  }).then((info) => {
+    for (const t of Object.values(info.tiles)) {
+      t.shape = new ol.geom.Polygon([t.ring]).transform("EPSG:4326", "EPSG:3857");
+      t.extent = t.shape.getExtent();
+      t.origin = ol.proj.transform(t.ring[0], "EPSG:4326", "EPSG:3310").map((v) => Math.round(v / 10000) * 10000);
+    }
+    for (const id of ["cda-year", "cda-from", "cda-to"]) for (const y of info.years) $(id).add(new Option(y, y));
+    [rangeFrom, rangeTo] = [info.years[0], info.years.at(-1)];
+    rangeShown = rangeTo;
+    $("year-slide").min = rangeFrom;
+    $("year-slide").max = rangeTo;
+    $("cda-from").value = rangeFrom;
+    $("cda-to").value = rangeTo;
+    const n = info.years.length;
+    $("year-ticks").append(...info.years.flatMap((y, i) => (y % 10 === 5 && y < 2025 ? [tick(y, i / n)] : [])));
+    cdaStep.max = cdaStep.value = Math.ceil(LAST_DAY / STEP) - 1;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    showView();
+    $("day-colors").style.background = `linear-gradient(to right, ${TIMING})`;
+    $("day-ticks").append(...months.map((m, i) => tick(m, i / 12)));
+    return info;
+  });
+
+  // a box around each tile, to find them when zoomed out
+  const box = new ol.layer.Vector({
+    source: new ol.source.Vector(),
+    maxZoom: MIN_ZOOM - 0.01,
+    style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#ffe600", width: 2 }) }),
+  });
+
+  const map = new ol.Map({
+    target: "map",
+    // trees are drawn over buildings
+    layers: [naip, cda, cdaSum, landcover, buildings.group, crowns.group, buildings.highlights, crowns.highlights, box, labels],
+    view: new ol.View({ center: ol.proj.fromLonLat([-119.5, 37.3]), zoom: 6, maxZoom: 21 }),
+  });
+
+  // open the layers of the tiles in view, and remove those of the other tiles to free their memory
+  let tiles = [];
+  function updateTiles() {
+    const view = map.getView();
+    const shown = view.calculateExtent(map.getSize());
+    for (const t of tiles) {
+      for (const kind of kinds) {
+        const want = t.layers.includes(kind.folder) && view.getZoom() >= kind.firstZoom - 0.01 &&
+                     ol.extent.intersects(t.extent, shown);
+        const open = layers.find((l) => l.tileName === t.tile && l.kind === kind);
+        if (want && !open) {
+          const l = pmtilesLayer(kind, t.tile);
+          kind.group.getLayers().push(l.layer);
+          kind.highlights.getLayers().push(l.highlight);
+          layers.push(l);
+        } else if (open && !want) {
+          if (open.selected.size) clearSelection();
+          kind.group.getLayers().remove(open.layer);
+          kind.highlights.getLayers().remove(open.highlight);
+          for (const x of [open.layer, open.highlight, open.layer.getSource()]) x.dispose();
+          layers = layers.filter((l) => l !== open);
+        }
+      }
+    }
+    layers.sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
+
+    const open = landcover.getLayers();
+    for (const t of tiles) {
+      const want = landcover.getVisible() && t.layers.includes("landcover") &&
+                   view.getZoom() >= LANDCOVER_MIN_ZOOM && ol.extent.intersects(t.extent, shown);
+      const layer = open.getArray().find((l) => l.get("tileName") === t.tile);
+      if (want && !layer) {
+        open.push(landcoverLayer(t.tile));
+      } else if (layer && !want) {
+        open.remove(layer);
+        for (const x of [layer, layer.getSource()]) x.dispose();
+      }
+    }
+  }
+  function goTo(name) {
+    const t = tiles.find((x) => x.tile === name);
+    if (!t) return;
+    go.value = name;
+    if (t.fit) return map.getView().fit(t.extent, { padding: [10, 10, 10, 10] });
+    map.getView().setCenter(ol.proj.fromLonLat(t.start));
+    map.getView().setZoom(17);
+  }
+  go.onchange = () => { goTo(go.value); showYear(); };
+
+  Promise.all([cdaReady, fetch("tiles.json", { cache: "no-store" }).then((r) => {
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json();
+  })]).then(([info, list]) => {
+    const group = (label, options) => {
+      const g = document.createElement("optgroup");
+      g.label = label;
+      g.append(...options);
+      go.append(g);
+    };
+    const all = ol.extent.createEmpty(), large = [];
+    for (const [name, t] of Object.entries(info.tiles)) {
+      ol.extent.extend(all, t.extent);
+      large.push({ tile: name, layers: [], extent: t.extent, fit: true });
+      const f = new ol.Feature(t.shape);
+      f.setStyle(new ol.style.Style({
+        stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }),
+        text: new ol.style.Text({ text: name, font: "bold 12px sans-serif", overflow: true,
+          fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#000", width: 3 }) }),
+      }));
+      box.getSource().addFeature(f);
+    }
+    for (const t of list) {
+      t.extent = ol.proj.transformExtent(t.extent, "EPSG:4326", "EPSG:3857");
+      box.getSource().addFeature(new ol.Feature(ol.geom.Polygon.fromExtent(t.extent)));
+    }
+    const options = (some) => some.map((t) => new Option(t.tile, t.tile));
+    go.add(new Option("All WERK01 tiles", "all"));
+    group("WERK01", options(large));
+    group("WERK01\u201304", options(list));
+    tiles = [{ tile: "all", layers: [], extent: all, fit: true }, ...large, ...list];
+    cdaInfo = info;
+    goTo(tiles.some((t) => t.tile === FIRST_TILE) ? FIRST_TILE : tiles[0]?.tile);
+    updateTiles();
+    map.on("moveend", updateTiles);
+    showYear();
+    updateCda();
+    map.on("moveend", updateCda);
+    showStatus();
+  }).catch((err) => { loadError = `Could not load the tile list: ${err.message}`; showStatus(); });
+
+  function showStatus() {
+    const zoom = map.getView().getZoom();
+    status.textContent = loadError ||
+      (zoom < MIN_ZOOM - 0.01 ? "WERK02\u201304 are inside the yellow boxes: zoom in, or pick a tile under \"WERK01\u201304\" in the list"
+        : zoom < CROWN_MIN_ZOOM - 0.01 ? "Zoom in to see the trees" : "");
+  }
+  map.on("moveend", showStatus);
+
+  // hover (when its box is checked) or click: the features under the mouse are highlighted, and all their fields are
+  // listed in the panel; after a click on a feature, hovering changes nothing until Esc or a click on an empty spot
+  const details = document.getElementById("details");
+  const hoverBox = document.getElementById("hover");
+  let pinned = false;
+  let selections = 0;                        // counts the selections, to ignore one still being read when the next starts
+
+  const fineGrid = ol.tilegrid.createXYZ({ minZoom: MAX_ZOOM, maxZoom: MAX_ZOOM, tileSize: 256 });
+  // every feature (with all its fields) of a layer's zoom 16 map tile at this place, by ID; the last 4 tiles are kept
+  function readFineTile(l, coordinate) {
+    const zxy = fineGrid.getTileCoordForCoordAndZ(coordinate, MAX_ZOOM);
+    const key = zxy.join("/");
+    if (!l.fineTiles.has(key)) {
+      if (l.fineTiles.size >= 4) l.fineTiles.delete(l.fineTiles.keys().next().value);
+      const read = l.file.getZxy(...zxy).then((t) =>
+        new Map((t ? mvt.readFeatures(t.data) : []).map((f) => [f.getId(), f])));
+      read.catch(() => l.fineTiles.delete(key));   // try again next time
+      l.fineTiles.set(key, read);
+    }
+    return l.fineTiles.get(key);
+  }
+  function featureDetails(l, id, f) {
+    const heading = document.createElement("h3");
+    heading.textContent = l.kind.title;
+    const table = document.createElement("table");
+    const row = (name, value) => {
+      const r = table.insertRow();
+      r.insertCell().textContent = name;
+      r.insertCell().textContent = value;
+    };
+    if (l.kind.idRow) row(...l.kind.idRow(l.tileName, id));
+    if (!f) row("details", "not found, zoom in and click again");
+    else for (const name of l.kind.fields) {
+      const v = f.get(name);
+      row(name, v == null ? "no data" : name === "live_status" ? `${v} (${STATUS[v]?.name ?? "unknown"})` : v);
+    }
+    return [heading, table];
+  }
+  // the land cover class drawn at this pixel (zoomed out, the most common class of a larger area)
+  const landcoverValue = document.getElementById("landcover-value");
+  function showLandcover(pixel) {
+    landcoverValue.hidden = !landcover.getVisible();
+    if (landcoverValue.hidden) return;
+    let value = null;
+    for (const layer of pixel ? landcover.getLayers().getArray() : []) {
+      const d = layer.getData(pixel);
+      if (d && d[1] !== 0) value = d[0];
+    }
+    landcoverValue.textContent = "Land cover: " +
+      (value === null ? (pixel ? "no data" : "–") : LANDCOVER[value]?.name ?? "unknown");
+  }
+  // select the features at this pixel; returns whether there are any
+  function select(pixel, coordinate) {
+    showLandcover(pixel);
+    showCda(pixel);
+    const found = layers.map(() => new Set());   // IDs, so a feature in two map tiles is listed once
+    layers.forEach((l, i) => {
+      map.forEachFeatureAtPixel(pixel, (f) => { found[i].add(f.getId()); }, { layerFilter: (x) => x === l.layer });
+    });
+    const any = found.some((ids) => ids.size);
+    const same = layers.every((l, i) =>
+      l.selected.size === found[i].size && [...found[i]].every((id) => l.selected.has(id)));
+    if (!same) showSelection(found, any, coordinate);
+    return any;
+  }
+  async function showSelection(found, any, coordinate) {
+    const n = ++selections;
+    const now = layers;                      // the open layers, in the same order as found
+    now.forEach((l, i) => {
+      const changed = l.selected.size || found[i].size;
+      l.selected = found[i];
+      if (changed) l.highlight.changed();
+    });
+    if (!any) {
+      details.textContent = `${hoverBox.checked ? "Hover over or click" : "Click"} a tree or building to see its details`;
+      return;
+    }
+    try {
+      const fine = await Promise.all(now.map((l, i) => (found[i].size ? readFineTile(l, coordinate) : new Map())));
+      if (n !== selections) return;          // the selection changed while this was being read
+      details.replaceChildren(...now.flatMap((l, i) =>
+        [...found[i]].flatMap((id) => featureDetails(l, id, fine[i].get(id)))));
+    } catch (err) {
+      console.error(err);
+      if (n === selections) details.textContent = `Could not read the details: ${err.message ?? err}`;
+    }
+  }
+  function clearSelection() {
+    pinned = false;
+    showLandcover(null);
+    showSelection(layers.map(() => new Set()), false);
+  }
+  clearSelection();
+
+  // hover: at most one lookup per screen redraw
+  let hoverEvent = null;
+  map.on("pointermove", (e) => {
+    if (e.dragging || pinned || !hoverBox.checked) return;
+    if (!hoverEvent) requestAnimationFrame(() => {
+      const last = hoverEvent;
+      hoverEvent = null;
+      if (last && !pinned && hoverBox.checked) select(last.pixel, last.coordinate);
+    });
+    hoverEvent = e;
+  });
+  map.on("click", (e) => {
+    hoverEvent = null;
+    pinned = select(e.pixel, e.coordinate);
+  });
+  hoverBox.onchange = clearSelection;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") clearSelection(); });
+
+  const onToggle = (id, layer) => {
+    document.getElementById(id).onchange = (e) => layer.setVisible(e.target.checked);
+  };
+  for (const [id, kind] of [["show-crowns", crowns], ["show-buildings", buildings]]) {
+    document.getElementById(id).onchange = (e) => {
+      kind.group.setVisible(e.target.checked);
+      kind.highlights.setVisible(e.target.checked);
+      clearSelection();
+    };
+  }
+  document.getElementById("show-landcover").onchange = (e) => {
+    landcover.setVisible(e.target.checked);
+    document.getElementById("landcover-panel").hidden = !e.target.checked;
+    updateTiles();
+    if (pinned) showLandcover(null);
+    else clearSelection();
+  };
+  document.getElementById("landcover-opacity").oninput = (e) => landcover.setOpacity(Number(e.target.value));
+  for (const c of Object.values(LANDCOVER)) {
+    const row = document.createElement("div");
+    const key = document.createElement("span");
+    key.style.background = c.color;
+    row.append(key, c.name);
+    document.getElementById("landcover-legend").append(row);
+  }
+  onToggle("show-labels", labels);
+  onToggle("show-naip", naip);
+  document.getElementById("naip-opacity").oninput = (e) => naip.setOpacity(Number(e.target.value));
+  document.getElementById("key-live").style.borderColor = STATUS[1].color;
+  document.getElementById("key-live").style.background = STATUS[1].fill;
+  document.getElementById("key-dead").style.borderColor = STATUS[0].color;
+
+  // drag the handle to change the panel width; the map is resized to fill what is left
+  const side = document.getElementById("side");
+  const handle = document.getElementById("handle");
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add("dragging");
+    const move = (m) => { side.style.width = `${m.clientX}px`; };
+    const stop = () => {
+      handle.classList.remove("dragging");
+      handle.removeEventListener("pointermove", move);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", stop, { once: true });
+  });
+  new ResizeObserver(() => map.updateSize()).observe(document.getElementById("map"));
+</script>
+</body>
+</html>
