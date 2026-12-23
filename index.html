@@ -163,7 +163,7 @@
   const MIN_ZOOM = 13, MAX_ZOOM = 16;      // the zooms stored in the files; closer views enlarge zoom 16
   const CROWN_MIN_ZOOM = 14;               // 5.5 million crowns at zoom 13 used 3.7 GB of browser memory
   // live_status: 1 = live, 0 = dead
-  const STATUS = { 1: { name: "Live", color: "#00e640", fill: "rgba(0,230,64,0.1)" }, 0: { name: "Dead", color: "#ff8c00" } };
+  const STATUS = { 1: { name: "Live", color: "#a6ff4d", fill: "rgba(166,255,77,0.1)" }, 0: { name: "Dead", color: "#e0218a" } };
   // the fields of each layer, in order; every one is listed, and one with no value shows "no data" (empty values are
   // not stored)
   const CROWN_FIELDS = ["live_status", "detection_confidence_score", "crown_area_m2", "height_m_max_prior",
@@ -173,12 +173,12 @@
   // the land cover classes and colors stored in the files; 255 = no data
   const LANDCOVER = {
     0: { name: "Unclassified", color: "#000000" },
-    10: { name: "Water", color: "#466b9f" },
-    20: { name: "Impervious surface", color: "#eb0000" },
-    30: { name: "Barren", color: "#b3ac9f" },
-    40: { name: "Tree", color: "#1c5f2c" },
-    50: { name: "Shrub", color: "#ccb879" },
-    60: { name: "Herbaceous vegetation", color: "#dfdfc2" },
+    10: { name: "Water", color: "#5773a2" },
+    20: { name: "Impervious surface", color: "#d35522" },
+    30: { name: "Barren", color: "#c0c0c0" },
+    40: { name: "Tree", color: "#0f4b37" },
+    50: { name: "Shrub", color: "#f19c18" },
+    60: { name: "Herbaceous vegetation", color: "#effc9c" },
   };
   const LANDCOVER_MIN_ZOOM = 8;
 
@@ -336,11 +336,12 @@
   const FIRST_YEAR = 2021;                 // the year the page opens with
   // by pixel value; no pixel has class 4 so far. Disturbances without an agent (0 in the yearly files, 9 in history/
   // and cda.json) are left out everywhere on purpose: they are in the files, but not on the page
+  // colors: every pair can be told apart with full color vision and with protanopia, deuteranopia and tritanopia
   const AGENTS = {
-    1: { name: "Vegetation management", color: "#008a17" }, 2: { name: "Development", color: "#6a4ce2" },
-    3: { name: "Browning", color: "#7a3e00" }, 4: { name: "Wind/geo-hazard", color: "#ee7fac" },
-    5: { name: "Water dynamics", color: "#257de0" }, 6: { name: "Fire", color: "#ec4647" },
-    7: { name: "Agricultural activity", color: "#f2a600" }, 8: { name: "Others", color: "#777777" },
+    1: { name: "Vegetation management", color: "#279779" }, 2: { name: "Development", color: "#b362ff" },
+    3: { name: "Browning", color: "#5d4122" }, 4: { name: "Wind/geo-hazard", color: "#97f8fd" },
+    5: { name: "Water dynamics", color: "#3e57a6" }, 6: { name: "Fire", color: "#fe360a" },
+    7: { name: "Agricultural activity", color: "#fbe23c" }, 8: { name: "Others", color: "#b1b8ba" },
   };
   // January to December: the "inferno" palette, which gets steadily lighter, so color-blind readers can follow it too
   const TIMING = ["#420a68", "#69166e", "#8f2469", "#b63458", "#d74b3f",
@@ -391,7 +392,7 @@
   }
   // ---- the cumulative view: history/<tile>.bin (made by build_history.py) lists each pixel's disturbances.
   // history-worker.js reads and colors them away from the page. The newest one in the years shown gives the color
-  const PALE = 0.78;                       // how much white the oldest year gets
+  const PALE = 0.55;                       // how much white the oldest year gets
   const SIZE = 512, LEVELS = [960, 480, 240, 120, 60, 30];   // the files' blocks and their meters per pixel
   const jobs = new Map(), loaded = new Set();   // what the workers are asked for, and the blocks they have read
   let lastJob = 0;
