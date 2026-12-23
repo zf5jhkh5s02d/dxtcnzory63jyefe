@@ -782,14 +782,21 @@
     $("cda-value").textContent = !d ? "" : `Here: ${AGENTS[d[1]].name}, ` +
       `started ${dayName(d[0])}, ${year}`;
   }
+  // a tile's edge: a square in California Albers, like the data, which is turned a little on the map
+  function square([left, top], size) {
+    const steps = size / 3750, at = Array.from({ length: steps }, (_, i) => i * size / steps);
+    const ring = [...at.map((d) => [left + d, top]), ...at.map((d) => [left + size, top - d]),
+                  ...at.map((d) => [left + size - d, top - size]), ...at.map((d) => [left, top - size + d]), [left, top]];
+    return new ol.geom.Polygon([ring]).transform("EPSG:3310", "EPSG:3857");
+  }
   const cdaReady = fetch(`${CDA}cda.json`).then((r) => {
     if (!r.ok) throw new Error(`cda.json: ${r.status}`);
     return r.json();
   }).then((info) => {
     for (const t of Object.values(info.tiles)) {
-      t.shape = new ol.geom.Polygon([t.ring]).transform("EPSG:4326", "EPSG:3857");
-      t.extent = t.shape.getExtent();
       t.origin = ol.proj.transform(t.ring[0], "EPSG:4326", "EPSG:3310").map((v) => Math.round(v / 10000) * 10000);
+      t.shape = square(t.origin, 120000);
+      t.extent = t.shape.getExtent();
     }
     for (const id of ["cda-year", "cda-from", "cda-to"]) for (const y of info.years) $(id).add(new Option(y, y));
     [rangeFrom, rangeTo] = [info.years[0], info.years.at(-1)];
@@ -894,8 +901,11 @@
       box.getSource().addFeature(f);
     }
     for (const t of list) {
-      t.extent = ol.proj.transformExtent(t.extent, "EPSG:4326", "EPSG:3857");
-      box.getSource().addFeature(new ol.Feature(ol.geom.Polygon.fromExtent(t.extent)));
+      // the 16 squares of 30 km in a tile of 120 km: s00 to s03 are the top row, from left to right
+      const [left, top] = info.tiles[t.tile.slice(0, 6)].origin, n = Number(t.tile.slice(7));
+      const shape = square([left + n % 4 * 30000, top - Math.floor(n / 4) * 30000], 30000);
+      t.extent = shape.getExtent();
+      box.getSource().addFeature(new ol.Feature(shape));
     }
     const options = (some) => some.map((t) => new Option(t.tile, t.tile));
     go.add(new Option("All WERK01 tiles", "all"));
