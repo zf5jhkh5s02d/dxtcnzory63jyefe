@@ -163,7 +163,7 @@
   const MIN_ZOOM = 13, MAX_ZOOM = 16;      // the zooms stored in the files; closer views enlarge zoom 16
   const CROWN_MIN_ZOOM = 14;               // 5.5 million crowns at zoom 13 used 3.7 GB of browser memory
   // live_status: 1 = live, 0 = dead
-  const STATUS = { 1: { name: "Live", color: "#a6ff4d", fill: "rgba(166,255,77,0.1)" }, 0: { name: "Dead", color: "#ff8c1a" } };
+  const STATUS = { 1: { name: "Live", color: "#00e640", fill: "rgba(0,230,64,0.1)" }, 0: { name: "Dead", color: "#ff8c00" } };
   // the fields of each layer, in order; every one is listed, and one with no value shows "no data" (empty values are
   // not stored)
   const CROWN_FIELDS = ["live_status", "detection_confidence_score", "crown_area_m2", "height_m_max_prior",
@@ -173,12 +173,12 @@
   // the land cover classes and colors stored in the files; 255 = no data
   const LANDCOVER = {
     0: { name: "Unclassified", color: "#000000" },
-    10: { name: "Water", color: "#1a73ff" },
-    20: { name: "Impervious surface", color: "#ff2d95" },
-    30: { name: "Barren", color: "#c0c0c0" },
-    40: { name: "Tree", color: "#0f4b37" },
-    50: { name: "Shrub", color: "#f19c18" },
-    60: { name: "Herbaceous vegetation", color: "#effc9c" },
+    10: { name: "Water", color: "#466b9f" },
+    20: { name: "Impervious surface", color: "#eb0000" },
+    30: { name: "Barren", color: "#b3ac9f" },
+    40: { name: "Tree", color: "#1c5f2c" },
+    50: { name: "Shrub", color: "#ccb879" },
+    60: { name: "Herbaceous vegetation", color: "#dfdfc2" },
   };
   const LANDCOVER_MIN_ZOOM = 8;
 
